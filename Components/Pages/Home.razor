@@ -1,0 +1,512 @@
+﻿@page "/"
+@using EfCore.Models
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext DbContext
+@rendermode InteractiveServer
+
+<PageTitle>Home</PageTitle>
+
+<h1>Task Filter Builder</h1>
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="filter-builder">
+            <h3>Build Your Filter</h3>
+    
+    <div class="mb-4">
+        <label class="form-label">Filter Name</label>
+        <input type="text" class="form-control" @bind="filterName" placeholder="Enter a name for this filter" />
+    </div>
+    
+    @foreach (var criterion in filterCriteria)
+    {
+        <div class="filter-row mb-3">
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <label class="form-label">Property</label>
+                    <select class="form-select" @bind="criterion.PropertyName">
+                        <option value="">Select Property</option>
+                        <option value="Title">Title</option>
+                        <option value="TagIds">Tag IDs</option>
+                        <option value="TaskStatusIds">Task Status IDs</option>
+                        <option value="DueDate">Due Date</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Operator</label>
+                    <select class="form-select" @bind="criterion.Operator">
+                        <option value="">Select Operator</option>
+                        <option value="Equal">Equal</option>
+                        <option value="NotEqual">Not Equal</option>
+                        <option value="GreaterThan">Greater Than</option>
+                        <option value="LessThan">Less Than</option>
+                        <option value="GreaterThanOrEqual">Greater Than or Equal</option>
+                        <option value="LessThanOrEqual">Less Than or Equal</option>
+                        <option value="In">In</option>
+                        <option value="NotIn">Not In</option>
+                        <option value="Contains">Contains</option>
+                        <option value="NotContains">Not Contains</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Value</label>
+                    <input type="text" class="form-control" @bind="criterion.Value" placeholder="Enter value" />
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <button class="btn btn-danger" @onclick="() => RemoveCriterion(criterion)">Remove</button>
+                </div>
+            </div>
+        </div>
+    }
+    
+    
+    <div class="mt-3">
+        <button class="btn btn-primary" @onclick="AddCriterion">Add Filter Criterion</button>
+        <button class="btn btn-success ms-2" @onclick="SaveFilter">Save Filter</button>
+        <button class="btn btn-secondary ms-2" @onclick="ClearFilter">Clear All</button>
+    </div>
+    
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert @(isSuccess ? "alert-success" : "alert-danger") mt-3" role="alert">
+            @statusMessage
+        </div>
+    }
+    
+    @if (filterCriteria.Any())
+    {
+        <div class="mt-4">
+            <h4>Current Filter Criteria:</h4>
+            <ul class="list-group">
+                @foreach (var criterion in filterCriteria)
+                {
+                    <li class="list-group-item">
+                        <strong>@criterion.PropertyName</strong> @criterion.Operator <em>@criterion.Value</em>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <h3>Saved Filters</h3>
+        
+        @if (savedFilters == null)
+        {
+            <p><em>Loading filters...</em></p>
+        }
+        else if (!savedFilters.Any())
+        {
+            <p><em>No saved filters yet.</em></p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-striped table-hover">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Criteria</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var filter in savedFilters)
+                        {
+                            <tr class="@(selectedFilter?.Id == filter.Id ? "table-primary" : "")">
+                                <td>@filter.Name</td>
+                                <td>
+                                    <small>
+                                        @if (filter.Title != null)
+                                        {
+                                            <div><strong>Title:</strong> @filter.Title.Operator = @filter.Title.Value</div>
+                                        }
+                                        @if (filter.TagIds != null)
+                                        {
+                                            <div><strong>TagIds:</strong> @filter.TagIds.Operator = [@string.Join(", ", filter.TagIds.Value ?? new List<int>())]</div>
+                                        }
+                                        @if (filter.TaskStatusIds != null)
+                                        {
+                                            <div><strong>TaskStatusIds:</strong> @filter.TaskStatusIds.Operator = [@string.Join(", ", filter.TaskStatusIds.Value ?? new List<int>())]</div>
+                                        }
+                                        @if (filter.DueDate != null)
+                                        {
+                                            <div><strong>DueDate:</strong> @filter.DueDate.Operator = @filter.DueDate.Value</div>
+                                        }
+                                    </small>
+                                </td>
+                                <td>
+                                    <button class="btn btn-sm btn-info" @onclick="() => ApplyFilter(filter)">Apply</button>
+                                    <button class="btn btn-sm btn-warning ms-1" @onclick="() => EditFilter(filter)">Edit</button>
+                                    <button class="btn btn-sm btn-danger ms-1" @onclick="() => DeleteFilter(filter)">Delete</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="mt-5">
+    <h3>Matching Tasks</h3>
+    
+    @if (selectedFilter != null)
+    {
+        <div class="alert alert-info">
+            <strong>Applied Filter:</strong> @selectedFilter.Name
+        </div>
+    }
+    
+    @if (matchingTasks == null)
+    {
+        <p><em>Select a filter to view matching tasks.</em></p>
+    }
+    else if (!matchingTasks.Any())
+    {
+        <p><em>No tasks match the selected filter.</em></p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-bordered">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Title</th>
+                        <th>Due Date</th>
+                        <th>Tag IDs</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var task in matchingTasks)
+                    {
+                        <tr>
+                            <td>@task.Id</td>
+                            <td>@task.Title</td>
+                            <td>@task.DueDate.ToString("yyyy-MM-dd")</td>
+                            <td>[@string.Join(", ", task.TagIds ?? new List<int>())]</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="text-muted">Total: @matchingTasks.Count task(s)</p>
+        </div>
+    }
+</div>
+
+@code {
+    private class FilterCriterionModel
+    {
+        public string PropertyName { get; set; } = string.Empty;
+        public string Operator { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+    
+    private List<FilterCriterionModel> filterCriteria = new();
+    private string filterName = string.Empty;
+    private string statusMessage = string.Empty;
+    private bool isSuccess = false;
+    
+    private List<TaskFilter>? savedFilters;
+    private TaskFilter? selectedFilter;
+    private List<TicketTask>? matchingTasks;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadFilters();
+    }
+
+    private async Task LoadFilters()
+    {
+        savedFilters = await DbContext.TaskFilters.ToListAsync();
+    }
+    
+    private void AddCriterion()
+    {
+        filterCriteria.Add(new FilterCriterionModel());
+    }
+    
+    private void RemoveCriterion(FilterCriterionModel criterion)
+    {
+        filterCriteria.Remove(criterion);
+    }
+    
+    private async Task SaveFilter()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(filterName))
+            {
+                statusMessage = "Please enter a filter name.";
+                isSuccess = false;
+                return;
+            }
+
+            if (!filterCriteria.Any())
+            {
+                statusMessage = "Please add at least one filter criterion.";
+                isSuccess = false;
+                return;
+            }
+
+            var taskFilter = new TaskFilter
+            {
+                Name = filterName
+            };
+
+            foreach (var criterion in filterCriteria)
+            {
+                if (string.IsNullOrWhiteSpace(criterion.PropertyName) || 
+                    string.IsNullOrWhiteSpace(criterion.Operator))
+                {
+                    statusMessage = "All criteria must have a property and operator selected.";
+                    isSuccess = false;
+                    return;
+                }
+
+                if (!Enum.TryParse<FilterOperator>(criterion.Operator, out var filterOperator))
+                {
+                    statusMessage = $"Invalid operator: {criterion.Operator}";
+                    isSuccess = false;
+                    return;
+                }
+
+                switch (criterion.PropertyName)
+                {
+                    case "Title":
+                        taskFilter.Title = new FilterCriterion<string>
+                        {
+                            Value = criterion.Value,
+                            Operator = filterOperator
+                        };
+                        break;
+
+                    case "TagIds":
+                        var tagIds = ParseIntList(criterion.Value);
+                        taskFilter.TagIds = new FilterCriterion<List<int>>
+                        {
+                            Value = tagIds,
+                            Operator = filterOperator
+                        };
+                        break;
+
+                    case "TaskStatusIds":
+                        var statusIds = ParseIntList(criterion.Value);
+                        taskFilter.TaskStatusIds = new FilterCriterion<List<int>>
+                        {
+                            Value = statusIds,
+                            Operator = filterOperator
+                        };
+                        break;
+
+                    case "DueDate":
+                        taskFilter.DueDate = new FilterCriterion<RelativeDateRange>
+                        {
+                            Value = new RelativeDateRange(criterion.Value),
+                            Operator = filterOperator
+                        };
+                        break;
+                }
+            }
+
+            DbContext.TaskFilters.Add(taskFilter);
+            await DbContext.SaveChangesAsync();
+
+            statusMessage = $"Filter '{filterName}' saved successfully!";
+            isSuccess = true;
+
+            await LoadFilters();
+            ClearFilter();
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Error saving filter: {ex.Message}";
+            isSuccess = false;
+        }
+    }
+
+    private async Task ApplyFilter(TaskFilter filter)
+    {
+        selectedFilter = filter;
+        var query = DbContext.TicketTasks.AsQueryable();
+
+        if (filter.Title != null && !string.IsNullOrEmpty(filter.Title.Value))
+        {
+            query = filter.Title.Operator switch
+            {
+                FilterOperator.Equal => query.Where(t => t.Title == filter.Title.Value),
+                FilterOperator.NotEqual => query.Where(t => t.Title != filter.Title.Value),
+                FilterOperator.GreaterThan => query.Where(t => string.Compare(t.Title, filter.Title.Value, StringComparison.Ordinal) > 0),
+                FilterOperator.LessThan => query.Where(t => string.Compare(t.Title, filter.Title.Value, StringComparison.Ordinal) < 0),
+                FilterOperator.GreaterThanOrEqual => query.Where(t => string.Compare(t.Title, filter.Title.Value, StringComparison.Ordinal) >= 0),
+                FilterOperator.LessThanOrEqual => query.Where(t => string.Compare(t.Title, filter.Title.Value, StringComparison.Ordinal) <= 0),
+                FilterOperator.In => query.Where(t => filter.Title.Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => v.Trim()).Contains(t.Title)),
+                FilterOperator.NotIn => query.Where(t => !filter.Title.Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => v.Trim()).Contains(t.Title)),
+                FilterOperator.Contains => query.Where(t => t.Title.Contains(filter.Title.Value)),
+                FilterOperator.NotContains => query.Where(t => !t.Title.Contains(filter.Title.Value)),
+                _ => query
+            };
+        }
+
+        if (filter.TagIds != null)
+        {
+            var filterValues = filter.TagIds.Value ?? new List<int>();
+            if (filterValues.Any())
+            {
+                query = filter.TagIds.Operator switch
+                {
+                    FilterOperator.In => query.Where(t => t.TagIds.Any(id => filterValues.Contains(id))),
+                    FilterOperator.NotIn => query.Where(t => !t.TagIds.Any(id => filterValues.Contains(id))),
+                    // Equal and NotEqual with SequenceEqual are not supported by EF Core translation
+                    // You'll need to either remove these or handle them differently
+                    _ => query
+                };
+            }
+        }
+
+        // if (filter.TaskStatusIds != null)
+        // {
+        //     var filterValues = filter.TaskStatusIds.Value ?? new List<int>();
+        //     if (filterValues.Any())
+        //     {
+        //         query = filter.TaskStatusIds.Operator switch
+        //         {
+        //             FilterOperator.In => query.Where(t => t.TaskStatusIds.Any(id => filterValues.Contains(id))),
+        //             FilterOperator.NotIn => query.Where(t => !t.TaskStatusIds.Any(id => filterValues.Contains(id))),
+        //             _ => query
+        //         };
+        //     }
+        // }
+
+        if (filter.DueDate != null)
+        {
+            var dateRange = filter.DueDate.Value.GetDateRange();
+            if (dateRange.HasValue)
+            {
+                var (start, end) = dateRange.Value;
+                var startDateOnly = DateOnly.FromDateTime(start);
+                var endDateOnly = DateOnly.FromDateTime(end);
+
+                query = filter.DueDate.Operator switch
+                {
+                    FilterOperator.Equal => query.Where(t => t.DueDate >= startDateOnly && t.DueDate <= endDateOnly),
+                    FilterOperator.NotEqual => query.Where(t => t.DueDate < startDateOnly || t.DueDate > endDateOnly),
+                    FilterOperator.GreaterThan => query.Where(t => t.DueDate > endDateOnly),
+                    FilterOperator.LessThan => query.Where(t => t.DueDate < startDateOnly),
+                    FilterOperator.GreaterThanOrEqual => query.Where(t => t.DueDate >= startDateOnly),
+                    FilterOperator.LessThanOrEqual => query.Where(t => t.DueDate <= endDateOnly),
+                    FilterOperator.In => query.Where(t => t.DueDate >= startDateOnly && t.DueDate <= endDateOnly),
+                    FilterOperator.NotIn => query.Where(t => t.DueDate < startDateOnly || t.DueDate > endDateOnly),
+                    _ => query
+                };
+            }
+        }
+
+        matchingTasks = await query.ToListAsync();
+    }
+
+    private IQueryable<TicketTask> ApplyListFilter(IQueryable<TicketTask> query, FilterCriterion<List<int>> filter, 
+        System.Linq.Expressions.Expression<Func<TicketTask, List<int>>> propertySelector)
+    {
+        var filterValues = filter.Value ?? new List<int>();
+        if (!filterValues.Any())
+            return query;
+
+        return filter.Operator switch
+        {
+            FilterOperator.In => query.Where(t => propertySelector.Compile()(t).Any(id => filterValues.Contains(id))),
+            FilterOperator.NotIn => query.Where(t => !propertySelector.Compile()(t).Any(id => filterValues.Contains(id))),
+            FilterOperator.Equal => query.Where(t => propertySelector.Compile()(t).SequenceEqual(filterValues)),
+            FilterOperator.NotEqual => query.Where(t => !propertySelector.Compile()(t).SequenceEqual(filterValues)),
+            _ => query
+        };
+    }
+
+    private void EditFilter(TaskFilter filter)
+    {
+        filterCriteria.Clear();
+        filterName = filter.Name;
+        
+        if (filter.Title != null)
+        {
+            filterCriteria.Add(new FilterCriterionModel
+            {
+                PropertyName = "Title",
+                Operator = filter.Title.Operator.ToString(),
+                Value = filter.Title.Value ?? string.Empty
+            });
+        }
+        
+        if (filter.TagIds != null)
+        {
+            filterCriteria.Add(new FilterCriterionModel
+            {
+                PropertyName = "TagIds",
+                Operator = filter.TagIds.Operator.ToString(),
+                Value = string.Join(", ", filter.TagIds.Value ?? new List<int>())
+            });
+        }
+        
+        if (filter.TaskStatusIds != null)
+        {
+            filterCriteria.Add(new FilterCriterionModel
+            {
+                PropertyName = "TaskStatusIds",
+                Operator = filter.TaskStatusIds.Operator.ToString(),
+                Value = string.Join(", ", filter.TaskStatusIds.Value ?? new List<int>())
+            });
+        }
+        
+        if (filter.DueDate != null)
+        {
+            filterCriteria.Add(new FilterCriterionModel
+            {
+                PropertyName = "DueDate",
+                Operator = filter.DueDate.Operator.ToString(),
+                Value = filter.DueDate.Value.ToString() ?? string.Empty
+            });
+        }
+        
+        statusMessage = $"Editing filter '{filter.Name}'. Modify the criteria and save.";
+        isSuccess = true;
+    }
+
+    private async Task DeleteFilter(TaskFilter filter)
+    {
+        DbContext.TaskFilters.Remove(filter);
+        await DbContext.SaveChangesAsync();
+        await LoadFilters();
+        
+        if (selectedFilter?.Id == filter.Id)
+        {
+            selectedFilter = null;
+            matchingTasks = null;
+        }
+        
+        statusMessage = $"Filter '{filter.Name}' deleted successfully.";
+        isSuccess = true;
+    }
+
+    private List<int> ParseIntList(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return new List<int>();
+
+        return value.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => int.TryParse(s.Trim(), out var num) ? num : 0)
+            .Where(n => n > 0)
+            .ToList();
+    }
+    
+    private void ClearFilter()
+    {
+        filterCriteria.Clear();
+        filterName = string.Empty;
+        statusMessage = string.Empty;
+    }
+}
+
